@@ -109,6 +109,10 @@ arch_vgpr_count(std::string_view name, kernel_descriptor_t kernel_code);
 uint32_t
 accum_vgpr_count(std::string_view name, kernel_descriptor_t kernel_code);
 
+/// The symbol name of a loaded kernel, or nullptr. The string lives as long as the process.
+const std::string*
+get_kernel_name(uint64_t kernel_id);
+
 void
 iterate_loaded_code_objects(code_object_iterator_t&& func);
 
