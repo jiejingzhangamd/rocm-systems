@@ -24,6 +24,7 @@ Full documentation for ROCprofiler-SDK is available at [rocm.docs.amd.com/projec
 **API:**
 
 - Added `pipe_id` to the kernel dispatch completion records, `rocprofiler_callback_tracing_kernel_dispatch_data_t` and `rocprofiler_buffer_tracing_kernel_dispatch_record_t`: the hardware pipe the kernel ran on (the pipe its completion was reported on), counted from 0. It is reported for dispatches that complete through KFD dispatch-log signal-less completion (`ROCPROFILER_KFD_DISPATCH_LOG_SIGNAL_LESS=1`), and is `ROCPROFILER_KERNEL_DISPATCH_PIPE_ID_NONE` (-1) otherwise, including on every `ROCPROFILER_KERNEL_DISPATCH_ENQUEUE` callback.
+- `rocprofiler_kernel_dispatch_info_t` carries the dispatch's HIP graph launch: `graph_exec_id` (as in the `ROCPROFILER_CALLBACK_TRACING_HIP_GRAPH` records; 0 outside a graph launch) and `graph_node_id` (its ordinal among the kernel dispatches and memory copies of that launch, the numbering of rocprofv3's `graph_node_id`). Any tool can now attribute kernel dispatch tracing records to graph nodes; before, only rocprofv3's tool computed this. Taken from the reserved bytes, so the struct stays 128 bytes; check `size` before reading the fields.
 
 **rocprofv3 (CLI):**
 
