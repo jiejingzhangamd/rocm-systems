@@ -86,6 +86,10 @@ struct kernel_locator_t
 std::optional<kernel_locator_t>
 locate_kernel(uint64_t kernel_object);
 
+/// The symbol name of a loaded kernel, or nullptr. The string lives as long as the process.
+const std::string*
+get_kernel_name(uint64_t kernel_id);
+
 void
 iterate_loaded_code_objects(code_object_iterator_t&& func);
 
