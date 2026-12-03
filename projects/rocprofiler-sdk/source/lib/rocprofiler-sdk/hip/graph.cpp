@@ -409,7 +409,7 @@ plan_capture(::hipGraphExec_t exec, ::hipGraph_t graph)
         });
     }
 
-    auto plan = std::make_shared<capture_plan>();
+    auto plan            = std::make_shared<capture_plan>();
     bool fills_supported = true;
     for(const auto& itr : nodes)
     {
