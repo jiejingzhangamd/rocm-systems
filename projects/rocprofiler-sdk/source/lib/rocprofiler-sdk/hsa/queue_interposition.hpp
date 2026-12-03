@@ -28,9 +28,11 @@
 #include <hsa/hsa.h>
 #include <hsa/hsa_api_trace.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -344,6 +346,27 @@ start_completion_monitor();
  */
 void
 stop_completion_monitor();
+
+/**
+ * @brief Whether the completion monitor's wait is over
+ *
+ * True once the wake signal is nonzero or any pending completion signal has dropped below the
+ * value it held when its batch was registered. `load` reads a signal; the monitor passes
+ * hsa_signal_load_scacquire. The monitor polls this instead of calling hsa_amd_signal_wait_any:
+ * ROCr before 80696bf14d (#8564) writes past a one-element vector when a signal other than the
+ * first satisfies that wait, corrupting the heap whenever several batches are in flight.
+ *
+ * @param pending a range of elements with `completion_signal` and `starting_value` members
+ */
+template <typename LoadFn, typename PendingRangeT>
+bool
+completion_or_wake_ready(LoadFn&& load, hsa_signal_t wake_signal, const PendingRangeT& pending)
+{
+    if(load(wake_signal) != 0) return true;
+    return std::any_of(std::begin(pending), std::end(pending), [&load](const auto& itr) {
+        return load(itr.completion_signal) < itr.starting_value;
+    });
+}
 }  // namespace queue_interposition
 }  // namespace hsa
 }  // namespace rocprofiler

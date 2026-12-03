@@ -585,8 +585,8 @@ void
 completion_monitor_loop(completion_monitor&);
 
 // Shared state for the single completion-monitor thread. Producers push new waits onto `incoming`
-// -- the only cross-thread field -- and bump `wake_signal`, which sits in the last slot of the
-// monitor's wait array so hsa_amd_signal_wait_any returns.
+// -- the only cross-thread field -- and bump `wake_signal`, which the monitor polls alongside the
+// completion signals so its wait returns.
 class completion_monitor
 {
     // Single owner at any time: the monitor thread while it runs, then the finalizing thread once
@@ -1036,17 +1036,11 @@ force_retire_all(completion_monitor& mon)
         incomplete);
 }
 
-// Body of the single completion-monitor thread. Waits on every in-flight completion signal at once
-// via hsa_amd_signal_wait_any, plus a wake signal in the last slot, so the number of signals
-// watched is decoupled from the number of threads.
+// Body of the single completion-monitor thread. Polls every in-flight completion signal at once,
+// plus a wake signal, so the number of signals watched is decoupled from the number of threads.
 void
 completion_monitor_loop(completion_monitor& mon)
 {
-    // hsa_amd_signal_wait_any takes parallel arrays; rebuilt from `active` (+ wake
-    // signal) each iteration. The wake signal always occupies the final slot.
-    auto signals = std::vector<hsa_signal_t>{};
-    auto conds   = std::vector<hsa_signal_condition_t>{};
-    auto values  = std::vector<hsa_signal_value_t>{};
     auto scratch = pending_completion_vector_t{};
 
     while(true)
@@ -1080,43 +1074,20 @@ completion_monitor_loop(completion_monitor& mon)
             continue;
         }
 
-        signals.clear();
-        conds.clear();
-        values.clear();
-        for(const auto& pending : mon.active)
-        {
-            signals.emplace_back(pending.completion_signal);
-            conds.emplace_back(HSA_SIGNAL_CONDITION_LT);
-            values.emplace_back(pending.starting_value);
-        }
-        // Wake signal occupies the final slot.
-        signals.emplace_back(mon.wake_signal);
-        conds.emplace_back(HSA_SIGNAL_CONDITION_NE);
-        values.emplace_back(0);
-
-        // Add null signal to avoid OOB error in hsa_amd_signal_wait_any_fn in older
-        // runtime versions
-        signals.emplace_back(hsa_signal_t{});
-        conds.emplace_back(HSA_SIGNAL_CONDITION_NE);
-        values.emplace_back(0);
-
         ROCP_TRACE << fmt::format("[queue-interposition] waiting on {} completion signal(s) + wake",
                                   mon.active.size());
 
-        // Polls rather than sleeps: a sleeping wait needs a GPU interrupt that may never arrive,
-        // parking here forever. Costs a busy core while any batch is in flight. The timeout must
-        // stay indefinite -- older runtimes index their own array with the expiry sentinel.
-        [[maybe_unused]] auto satisfying_value = hsa_signal_value_t{0};
-        get_amd_ext_table()->hsa_amd_signal_wait_any_fn(static_cast<uint32_t>(signals.size() - 1),
-                                                        signals.data(),
-                                                        conds.data(),
-                                                        values.data(),
-                                                        std::numeric_limits<uint64_t>::max(),
-                                                        HSA_WAIT_STATE_ACTIVE,
-                                                        &satisfying_value);
+        // Poll rather than sleep (a sleeping wait needs a GPU interrupt that may never arrive), and
+        // without hsa_amd_signal_wait_any; see completion_or_wake_ready. Costs a busy core while
+        // any batch is in flight.
+        const auto load = [core_table = get_core_table()](hsa_signal_t signal) {
+            return core_table->hsa_signal_load_scacquire_fn(signal);
+        };
+        while(!completion_or_wake_ready(load, mon.wake_signal, mon.active))
+            std::this_thread::yield();
 
         // Regardless of which signal woke us, scan the active set for completed waits:
-        // wait_any reports only one index, but several may have dropped at once.
+        // the poll stops at the first one it sees, but several may have dropped at once.
         retire_completed(mon, scratch);
     }
 }
