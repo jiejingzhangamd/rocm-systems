@@ -38,14 +38,18 @@ using callback_t = rocprofiler_callback_tracing_kernel_dispatch_data_t;
 using buffer_t   = rocprofiler_buffer_tracing_kernel_dispatch_record_t;
 }  // namespace
 
-// pipe_id lives on the completion records, so the dispatch info shared with counter collection,
-// SPM and kernel replay keeps its original layout
+// pipe_id lives on the completion records, not in the dispatch info shared with counter
+// collection, SPM and kernel replay. That struct stays 128 bytes: its fields up to grid_size keep
+// their offsets, and the HIP graph identity fields take the start of the former reserved padding.
 TEST(kernel_dispatch_pipe_id, dispatch_info_layout_unchanged)
 {
     EXPECT_EQ(sizeof(info_t), 128u);
     EXPECT_EQ(offsetof(info_t, grid_size), 60u);
-    EXPECT_EQ(offsetof(info_t, reserved_padding), 72u);
-    EXPECT_EQ(rocprofiler::common::compute_runtime_sizeof<info_t>(), 72u);
+    EXPECT_EQ(offsetof(info_t, graph_exec_id), 72u);
+    EXPECT_EQ(offsetof(info_t, graph_node_id), 80u);
+    EXPECT_EQ(offsetof(info_t, capture_correlation_id), 88u);
+    EXPECT_EQ(offsetof(info_t, reserved_padding), 96u);
+    EXPECT_EQ(rocprofiler::common::compute_runtime_sizeof<info_t>(), 96u);
 }
 
 // pipe_id is appended directly after dispatch_info on both completion records
