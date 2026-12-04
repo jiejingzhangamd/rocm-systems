@@ -23,6 +23,7 @@ set(ROCPROFILER_LIB_HSA_HEADERS
     defines.hpp
     hsa_barrier.hpp
     hsa.hpp
+    intercept_batch.hpp
     pc_sampling.cpp
     profile_serializer.hpp
     queue_controller.hpp

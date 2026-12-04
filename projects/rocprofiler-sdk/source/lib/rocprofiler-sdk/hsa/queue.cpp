@@ -34,6 +34,7 @@
 #include "lib/rocprofiler-sdk/hip/graph.hpp"
 #include "lib/rocprofiler-sdk/hsa/details/fmt.hpp"
 #include "lib/rocprofiler-sdk/hsa/hsa.hpp"
+#include "lib/rocprofiler-sdk/hsa/intercept_batch.hpp"
 #include "lib/rocprofiler-sdk/hsa/queue_controller.hpp"
 #include "lib/rocprofiler-sdk/hsa/queue_info_session.hpp"
 #include "lib/rocprofiler-sdk/hsa/queue_interposition.hpp"
@@ -75,6 +76,7 @@
 #include <thread>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 // static assert for rocprofiler_packet ABI compatibility
 static_assert(sizeof(hsa_ext_amd_aql_pm4_packet_t) == sizeof(hsa_kernel_dispatch_packet_t),
@@ -433,12 +435,27 @@ bit_extract(Integral x, int first, int last)
  * interceptor by invoking the writer function.
  */
 void
-WriteInterceptor(const void* packets,
-                 uint64_t    pkt_count,
-                 uint64_t,
+WriteInterceptor(const void*                           packets,
+                 uint64_t                              pkt_count,
+                 uint64_t                              user_pkt_index,
                  void*                                 data,
                  hsa_amd_queue_intercept_packet_writer writer)
 {
+    // An older ROCr can hand over a batch that runs past the end of the ring; see
+    // contiguous_intercept_batch.
+    auto wrapped_batch = std::vector<rocprofiler_packet>{};
+    if(const auto* ring_queue = (data) ? static_cast<Queue*>(data)->intercept_queue() : nullptr;
+       ring_queue != nullptr)
+    {
+        packets = contiguous_intercept_batch(
+            static_cast<const rocprofiler_packet*>(packets),
+            pkt_count,
+            user_pkt_index,
+            static_cast<const rocprofiler_packet*>(ring_queue->base_address),
+            uint64_t{ring_queue->size},
+            wrapped_batch);
+    }
+
     if(registration::get_fini_status() > 0)
     {
         writer(packets, pkt_count);

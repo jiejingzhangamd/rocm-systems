@@ -40,7 +40,8 @@ set(rocprofiler_lib_sources
     signal_pool.cpp
     timestamp.cpp
     version.cpp
-    hsa_barrier.cpp)
+    hsa_barrier.cpp
+    intercept_batch.cpp)
 
 add_executable(rocprofiler-sdk-lib-tests)
 target_sources(rocprofiler-sdk-lib-tests PRIVATE ${rocprofiler_lib_sources}

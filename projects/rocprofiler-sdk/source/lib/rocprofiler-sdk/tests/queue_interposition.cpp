@@ -49,6 +49,47 @@ namespace queue_interposition
 {
 namespace
 {
+// The completion monitor's wait condition (polled in place of hsa_amd_signal_wait_any). Signals
+// are fake handles whose value a test sets directly.
+struct fake_pending
+{
+    hsa_signal_t       completion_signal = {};
+    hsa_signal_value_t starting_value    = 0;
+};
+
+TEST(queue_interposition, completion_wait_not_ready)
+{
+    auto       values = std::vector<hsa_signal_value_t>{0, 1, 1, 1};  // [0] is the wake signal
+    auto       load   = [&values](hsa_signal_t signal) { return values.at(signal.handle); };
+    const auto pending =
+        std::vector<fake_pending>{{{1}, 1}, {{2}, 1}, {{3}, 1}};  // none dropped below 1
+
+    EXPECT_FALSE(completion_or_wake_ready(load, hsa_signal_t{0}, pending));
+    EXPECT_FALSE(completion_or_wake_ready(load, hsa_signal_t{0}, std::vector<fake_pending>{}));
+}
+
+// A signal other than the first completing is what ROCr before #8564 mishandled in
+// hsa_amd_signal_wait_any.
+TEST(queue_interposition, completion_wait_ready_on_any_later_signal)
+{
+    auto       values = std::vector<hsa_signal_value_t>{0, 1, 1, 0, 1, 1};
+    auto       load   = [&values](hsa_signal_t signal) { return values.at(signal.handle); };
+    const auto pending =
+        std::vector<fake_pending>{{{1}, 1}, {{2}, 1}, {{3}, 1}, {{4}, 1}, {{5}, 1}};
+
+    EXPECT_TRUE(completion_or_wake_ready(load, hsa_signal_t{0}, pending));
+}
+
+TEST(queue_interposition, completion_wait_ready_on_wake)
+{
+    auto values = std::vector<hsa_signal_value_t>{1, 1};
+    auto load   = [&values](hsa_signal_t signal) { return values.at(signal.handle); };
+
+    EXPECT_TRUE(completion_or_wake_ready(load, hsa_signal_t{0}, std::vector<fake_pending>{}));
+    EXPECT_TRUE(
+        completion_or_wake_ready(load, hsa_signal_t{0}, std::vector<fake_pending>{{{1}, 1}}));
+}
+
 TEST(queue_interposition, queue_state_default_init)
 {
     QueueState state;
